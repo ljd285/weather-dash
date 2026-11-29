@@ -8474,5 +8474,32 @@
 "hrMin": "31",
 "horaHrMin": "Varias",
 "pintMax": "0,0"
+},
+{
+"fecha": "2026-11-24",
+"indicativo": "8416",
+"nombre": "VALÈNCIA",
+"provincia": "VALENCIA",
+"altitud": "13",
+"tmed": "14,0",
+"prec": "0,0",
+"tmin": "9,2",
+"horatmin": "06:30",
+"tmax": "18,9",
+"horatmax": "14:50",
+"dir": "28",
+"velmedia": "1,1",
+"racha": "12,2",
+"horaracha": "20:30",
+"presMax": "1021,7",
+"horaPresMax": "00",
+"presMin": "1012,9",
+"horaPresMin": "17",
+"hrMedia": "68",
+"hrMax": "75",
+"horaHrMax": "18:00",
+"hrMin": "49",
+"horaHrMin": "22:00",
+"pintMax": "0,0"
 }
 ]
