@@ -115,3 +115,13 @@ def test_modelos_por_horas():
     assert html.index("ECMWF") < html.index("GFS") and "o-Fr." in html  # en el JSON de Plotly, con los acentos escapados
     assert f.construir_graficos_horas_modelos(pd.DataFrame()) == ""
     assert f.modelos_horas_a_dataframe({}).empty
+
+
+def test_lluvia_negativa_de_un_modelo_no_rompe_el_grafico():
+    horas = [str(pd.Timestamp("2026-12-01 21:00") + pd.Timedelta(hours=h)) for h in range(3)]
+    crudo = {"hourly": {"time": horas, "temperature_2m_gfs_seamless": [12, 11, 11],
+                        "precipitation_gfs_seamless": [-0.1, 0.0, 0.3]}}
+    df = f.modelos_horas_a_dataframe(crudo)
+    assert df["prec"].min() == 0
+    assert "Lluvia por horas en cada modelo" in f.construir_graficos_horas_modelos(df)
+    assert f._tramo_lluvia_hora(-0.1) == 0 and f._tramo_lluvia_hora(None) is None
