@@ -838,6 +838,7 @@ def modelos_horas_a_dataframe(crudo):
         for variable, columna in (("temperature_2m", "temp"), ("precipitation", "prec")):
             valores = horario.get(f"{variable}_{codigo}", [None] * len(horas))
             tabla[columna] = pd.to_numeric(pd.Series(valores, dtype="object"), errors="coerce").values
+        tabla["prec"] = tabla["prec"].clip(lower=0)  # algún modelo da a veces lluvias negativas minúsculas
         tablas.append(tabla.dropna(subset=["temp", "prec"], how="all"))
     tablas = [t for t in tablas if not t.empty]
     return pd.concat(tablas, ignore_index=True) if tablas else pd.DataFrame(columns=["hora", "modelo", "temp", "prec"])
@@ -2166,7 +2167,8 @@ TRAMOS_LLUVIA_HORA = [(0, "#EBEDF0", "&lt; 0,1"), (0.1, "#BDD7EE", "0,1–1"), (
 def _tramo_lluvia_hora(mm):
     if mm is None or pd.isna(mm):
         return None
-    return max(i for i, (desde, _, _) in enumerate(TRAMOS_LLUVIA_HORA) if mm >= desde)
+    # Algún modelo da a veces valores negativos minúsculos: cuentan como el primer tramo (sin lluvia).
+    return max((i for i, (desde, _, _) in enumerate(TRAMOS_LLUVIA_HORA) if mm >= desde), default=0)
 
 
 def construir_graficos_horas_modelos(df_horas):
@@ -3868,7 +3870,11 @@ def main():
         seccion.append(f'<section class="seccion seccion-pronostico" data-seccion="pronostico" id="{slug}-pronostico">')
         seccion.append(cabecera_seccion("Próximos días", "Predicción de AEMET para el municipio", resumen_pronostico(df_pred)))
         seccion.append(construir_tarjetas_pronostico(df_pred, extremos))
-        bloque_horas = construir_graficos_horas_modelos(df_modelos_horas)
+        try:
+            bloque_horas = construir_graficos_horas_modelos(df_modelos_horas)
+        except Exception as exc:  # un gráfico que falla no debe dejar la página sin publicar
+            print(f"Aviso: no se pudo dibujar la predicción por horas de los modelos para {nombre}: {exc}")
+            bloque_horas = ""
         if bloque_horas:
             seccion.append(f'<details class="bloque-plegable" open><summary class="subtitulo">Próximas {HORAS_MODELOS} horas '
                            'según los modelos</summary>')
