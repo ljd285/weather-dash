@@ -77,8 +77,12 @@ def test_lluvia_de_hoy_y_de_ayer():
     assert f.lluvia_por_dia([]) == {}
 
 
-def test_tarjeta_de_lluvia_con_el_acumulado_de_hoy():
-    ahora = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+def test_tarjeta_de_lluvia_con_el_acumulado_de_hoy(monkeypatch):
+    # Hora fija a mediodía local: con la hora real, la prueba fallaba durante la
+    # hora siguiente a la medianoche local.
+    ahora = datetime(2026, 9, 23, 10, tzinfo=timezone.utc)  # 12 h local
+    lluvia_por_dia = f.lluvia_por_dia
+    monkeypatch.setattr(f, "lluvia_por_dia", lambda observaciones: lluvia_por_dia(observaciones, ahora=ahora))
     obs = [{"fint": (ahora - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S+0000"), "ta": 20.0, "prec": 0.0}
            for h in range(48, -1, -1)]
     obs[-1]["prec"] = 2.4
