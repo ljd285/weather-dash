@@ -1,0 +1,60 @@
+name: Evaluar modelo propio
+
+# Descarga las previsiones pasadas de ECMWF, ICON, Météo-France y GFS
+# (Open-Meteo, API Previous Runs) desde que hay datos validados de AEMET, y
+# evalúa si un consenso ponderado de ellos mejora a cada modelo por separado.
+# Solo informa: no cambia el dashboard. Se lanza a mano desde la pestaña
+# Actions; el resultado queda en data/evaluacion_modelo.md y en el resumen
+# de la ejecución.
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Primer día a descargar (AAAA-MM-DD). Vacío: el primer día con datos de AEMET."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+# Mismo grupo que la actualización del dashboard: las dos suben data/ al
+# repositorio y no deben pisarse.
+concurrency:
+  group: actualizar-dashboard
+  cancel-in-progress: false
+
+jobs:
+  evaluar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt scikit-learn tabulate
+
+      - name: Descargar las previsiones pasadas
+        env:
+          DESDE: ${{ inputs.desde }}
+        run: python previsiones_historicas.py $DESDE
+
+      - name: Evaluar el modelo propio
+        run: |
+          python evaluar_modelo.py
+          cat data/evaluacion_modelo.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar los resultados en el repositorio
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/previsiones_historicas_*.csv data/evaluacion_modelo.md
+          if ! git diff --staged --quiet; then
+            git commit -m "Previsiones pasadas y evaluación del modelo propio [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push
+          fi
