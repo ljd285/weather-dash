@@ -39,11 +39,14 @@ jobs:
         run: pip install -r requirements.txt scikit-learn tabulate
 
       - name: Descargar las previsiones pasadas
+        id: descarga
+        continue-on-error: true   # lo descargado se evalúa y se guarda igualmente
         env:
           DESDE: ${{ inputs.desde }}
         run: python previsiones_historicas.py $DESDE
 
       - name: Evaluar el modelo propio
+        if: hashFiles('data/previsiones_historicas_*.csv') != ''
         run: |
           python evaluar_modelo.py
           cat data/evaluacion_modelo.md >> "$GITHUB_STEP_SUMMARY"
@@ -58,3 +61,9 @@ jobs:
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
           fi
+
+      - name: Avisar si quedó a medias
+        if: steps.descarga.outcome == 'failure'
+        run: |
+          echo "::warning::Quedaron tramos sin descargar: vuelve a lanzar este workflow para completarlos (no repite lo ya descargado)."
+          exit 1
