@@ -1,5 +1,6 @@
 """Previsiones pasadas de los modelos (Open-Meteo, Previous Runs)."""
 import pandas as pd
+import requests
 
 import previsiones_historicas as ph
 
@@ -42,3 +43,45 @@ def test_modelo_ausente_no_rompe():
 
 def test_respuesta_vacia():
     assert ph.a_dataframe({}).empty
+
+
+ESTACION = {"idema": "9999", "lat": 39.5, "lon": -0.4}
+
+
+def test_un_tramo_fallido_no_pierde_los_demas(monkeypatch):
+    monkeypatch.setattr(ph, "PAUSA_S", 0)
+    monkeypatch.setattr(ph, "DIAS_TRAMO", 2)
+    pedidos = []
+
+    def falso(lat, lon, inicio, fin):
+        pedidos.append(inicio)
+        if len(pedidos) == 2:
+            raise requests.RequestException("tiempo agotado")
+        crudo = _crudo(dias=2)
+        horas = pd.date_range(str(inicio), periods=48, freq="h")
+        crudo["hourly"]["time"] = [h.strftime("%Y-%m-%dT%H:%M") for h in horas]
+        return crudo
+
+    monkeypatch.setattr(ph, "descargar_tramo", falso)
+    tabla, fallos = ph.descargar_estacion(ESTACION, pd.Timestamp("2026-11-01").date(), pd.Timestamp("2026-11-06").date())
+    assert fallos == 1 and len(pedidos) == 3
+    assert sorted(tabla.fecha.dt.strftime("%m-%d").unique()) == ["11-01", "11-02", "11-05", "11-06"]
+
+
+def test_no_repite_los_tramos_ya_descargados(monkeypatch):
+    monkeypatch.setattr(ph, "PAUSA_S", 0)
+    monkeypatch.setattr(ph, "DIAS_TRAMO", 2)
+    existente = ph.a_dataframe(_crudo(dias=2))  # 1 y 2 de noviembre
+    pedidos = []
+
+    def falso(lat, lon, inicio, fin):
+        pedidos.append(inicio)
+        crudo = _crudo(dias=2)
+        horas = pd.date_range(str(inicio), periods=48, freq="h")
+        crudo["hourly"]["time"] = [h.strftime("%Y-%m-%dT%H:%M") for h in horas]
+        return crudo
+
+    monkeypatch.setattr(ph, "descargar_tramo", falso)
+    tabla, fallos = ph.descargar_estacion(ESTACION, pd.Timestamp("2026-11-01").date(), pd.Timestamp("2026-11-04").date(), existente)
+    assert fallos == 0 and [str(d) for d in pedidos] == ["2026-11-03"]
+    assert tabla.fecha.nunique() == 4
