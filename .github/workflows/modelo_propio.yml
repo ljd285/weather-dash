@@ -3,10 +3,13 @@ name: Evaluar modelo propio
 # Descarga las previsiones pasadas de ECMWF, ICON, Météo-France y GFS
 # (Open-Meteo, API Previous Runs) desde que hay datos validados de AEMET, y
 # evalúa si un consenso ponderado de ellos mejora a cada modelo por separado.
-# Solo informa: no cambia el dashboard. Se lanza a mano desde la pestaña
-# Actions; el resultado queda en data/evaluacion_modelo.md y en el resumen
-# de la ejecución.
+# Se lanza a mano desde la pestaña Actions y, para mantener al día los datos
+# con los que se entrena el «Modelo propio» del dashboard (el archivo diario
+# solo guarda unos meses), una vez por semana. Solo descarga lo que falta. El
+# resultado queda en data/evaluacion_modelo.md y en el resumen de la ejecución.
 on:
+  schedule:
+    - cron: "17 4 * * 0"   # domingos, 04:17 UTC
   workflow_dispatch:
     inputs:
       desde:
