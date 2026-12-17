@@ -32,7 +32,7 @@ def test_bloque_de_lluvia():
     bloque = c.bloque_contexto(episodio(), "Valencia", "Valencia", prediccion(), None, NORMALES, EXTREMOS)
     assert "**Predicción de AEMET para Valencia en esas horas**" in bloque
     assert "Unos **32 mm** en total, lo más intenso hacia las **16 h** (12,0 mm en una hora)." in bloque
-    assert "hasta el **65 %**" in bloque and "Rachas de hasta **55 km/h** del E." in bloque
+    assert "hasta el **65 %**" in bloque and "Rachas de hasta **55 km/h** del E · Llevant (levante)." in bloque
     assert "120 mm sería más de lo que llueve de media en todo octubre (77 mm)." in bloque
     assert "El récord de lluvia en un día de octubre en Valencia es de 155,0 mm (9/10/1957)." in bloque
 

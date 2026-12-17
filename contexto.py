@@ -61,7 +61,10 @@ def _prediccion(episodio, df, tipo):
             frases.append(f"Probabilidad de tormenta: hasta el **{franja['prob_tormenta'].max():.0f} %**.")
     if tipo in ("lluvia", "viento") and franja["racha"].notna().any():
         fila = franja.loc[franja["racha"].idxmax()]
-        direccion = f" del {fila['dir']}" if isinstance(fila.get("dir"), str) and fila["dir"] not in ("", "C") else ""
+        direccion = ""
+        if isinstance(fila.get("dir"), str) and fila["dir"] not in ("", "C"):
+            nombre = f.texto_nombre_viento(fila["dir"], fila["racha"])
+            direccion = f" del {fila['dir']}" + (f" · {nombre}" if nombre else "")
         frases.append(f"Rachas de hasta **{fila['racha']:.0f} km/h**{direccion}.")
     if tipo in ("calor", "frio") and franja["temp"].notna().any():
         fila = franja.loc[franja["temp"].idxmax() if tipo == "calor" else franja["temp"].idxmin()]
