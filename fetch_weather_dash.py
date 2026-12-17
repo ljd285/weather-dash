@@ -431,7 +431,8 @@ def construir_tabla_ultimos_dias(observaciones, clima, ahora=None):
         if not d["lecturas"]:
             filas.append(f'<tr><th>{nombre}</th><td colspan="5" class="sin-lecturas">sin lecturas</td></tr>')
             continue
-        racha = valor(d.get("racha"), 0) + (f'<small>{d["dir_racha"]}</small>' if d.get("dir_racha") else "")
+        racha = valor(d.get("racha"), 0) + (
+            f'<small>{d["dir_racha"]} {html_nombre_viento(d["dir_racha"], con_nota=False)}</small>' if d.get("dir_racha") else "")
         filas.append(f"<tr><th>{nombre}</th>{celda_temp(d, 'tmax')}{celda_temp(d, 'tmin')}{celda_lluvia(d.get('prec'))}"
                      f"<td>{valor(d.get('viento'), 0)}</td><td>{racha}</td></tr>")
 
@@ -452,7 +453,8 @@ def construir_tabla_ultimos_dias(observaciones, clima, ahora=None):
         f"<td>{_es(total)}" + (f"<small>normal {_es(lluvia_normal, 0)}</small>" if lluvia_normal is not None else "")
         + f"</td><td>{valor(sum(vientos) / len(vientos) if vientos else None, 0)}</td>"
         f"<td>{valor(racha_max['racha'] if racha_max else None, 0)}"
-        + (f"<small>{racha_max['dir_racha']}</small>" if racha_max and racha_max.get("dir_racha") else "") + "</td></tr>"
+        + (f"<small>{racha_max['dir_racha']} {html_nombre_viento(racha_max['dir_racha'], con_nota=False)}</small>"
+           if racha_max and racha_max.get("dir_racha") else "") + "</td></tr>"
     )
 
     # Frase: lluvia frente a lo normal y anomalía media de las máximas (días completos).
@@ -1829,7 +1831,15 @@ def construir_graficos_estacion(observaciones, horas=HORAS_EVOLUCION, ahora=None
         terminar(fig, f"Lluvia ({_es(total)} mm en {horas} h)", "mm/h", _rango_eje([df["prec"]], 0, 2, 0.5), leyenda=True)
 
     if df["vv"].notna().any() or df["vmax"].notna().any():
-        direcciones = [f"del {_sector_viento(d)}" if pd.notna(d) and _sector_viento(d) else "" for d in df["dv"]]
+        direcciones = []
+        for d, v, hora, t in zip(df["dv"], df["vv"] * 3.6, df["hora"], df["ta"], strict=True):
+            sector = _sector_viento(d) if pd.notna(d) else None
+            if pd.notna(v) and v < CALMA_KMH:
+                direcciones.append("· calma")
+            elif sector:
+                direcciones.append(f"del {sector} · {texto_nombre_viento(sector, v, hora, t)}")
+            else:
+                direcciones.append("")
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=df["hora"], y=df["vv"] * 3.6, name="Viento medio", line=dict(color=MATERIAL["indigo"], width=2),
                                  customdata=direcciones, hovertemplate="%{y:.0f} km/h %{customdata}"))
@@ -2031,7 +2041,9 @@ def construir_tarjetas_pronostico(df, extremos=None):
                           f'{medio:.0f}–{racha:.0f} km/h')
             else:
                 cifras = f'<span class="solo-lector">Viento:</span> {medio:.0f} km/h'
-            viento = f'<span aria-hidden="true">💨</span>{cifras}' + (f" {html.escape(str(direccion))}" if direccion and direccion != "C" else "")
+            nombre_v = html_nombre_viento(str(direccion), medio) if direccion else ""  # «nombre» es el del día
+            sector_txt = f" {html.escape(str(direccion))}" if direccion and direccion != "C" else ""
+            viento = f'<span aria-hidden="true">💨</span>{cifras}{sector_txt}' + (f" · {nombre_v}" if nombre_v else "")
             barra_viento = _barra_viento(medio, racha, tope_viento)
         etiquetas = "".join(
             f'<span class="etiqueta-record record-{resultado}" title="{html.escape(texto)}">'
@@ -2558,6 +2570,68 @@ def confort_rocio(td):
 SECTORES_VIENTO = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"]
 
 
+#: Nombre propio de cada viento en Valencia, por el sector del que sopla:
+#: (valenciano, castellano, cómo es). Ver nombre_viento() para el Garbí
+#: (la brisa marina, que no depende solo de la dirección) y el Ponent cálido.
+VIENTOS_VALENCIA = {
+    "N": ("Tramuntana", "tramontana", "viento del norte, frío y seco"),
+    "NE": ("Gregal", "gregal", "viento del nordeste, húmedo y fresco; con borrascas trae temporales y lluvia"),
+    "E": ("Llevant", "levante", "viento del este, del mar y húmedo; el temporal de levante trae las lluvias fuertes de otoño"),
+    "SE": ("Xaloc", "siroco o jaloque", "viento del sureste, cálido y húmedo, a veces con calima"),
+    "S": ("Migjorn", "mediodía", "viento del sur, templado o cálido"),
+    "SO": ("Llebeig", "lebeche", "viento del suroeste, cálido"),
+    "O": ("Ponent", "poniente", "viento de tierra del oeste, seco: cálido en verano y frío en invierno"),
+    "NO": ("Mestral", "mistral", "viento del noroeste, seco, frío y racheado"),
+}
+#: Garbí: la brisa marina de las tardes de primavera y verano (no el viento
+#: del suroeste, como en Cataluña): flojo, del E o SE, de abril a octubre,
+#: entre las 11 y las 20 h.
+GARBI = {"sectores": ("E", "SE"), "meses": range(4, 11), "horas": range(11, 21), "max_kmh": 25}
+PONENT_CALIDO = {"meses": range(5, 10), "min_temp": 30}  # el Ponent que trae los golpes de calor
+CALMA_KMH = 1  # por debajo, como AEMET, viento en calma
+
+
+def nombre_viento(sector, velocidad=None, momento=None, temperatura=None):
+    """Nombre propio del viento en Valencia: dict con «nombre» (valenciano),
+    «castellano», «descripcion» y «nota» (p. ej. «calor seco de tierra»), o
+    None si no se sabe. `sector` es el de AEMET (N, NE... O, NO; «C» es
+    calma); `velocidad` en km/h; `momento`, la hora local (para el Garbí);
+    `temperatura` en °C (para el Ponent cálido)."""
+    if sector == "C" or (velocidad is not None and not pd.isna(velocidad) and velocidad < CALMA_KMH):
+        return {"nombre": "Calma", "castellano": "calma", "descripcion": "viento en calma", "nota": ""}
+    if sector not in VIENTOS_VALENCIA:
+        return None
+    if (momento is not None and sector in GARBI["sectores"] and momento.month in GARBI["meses"]
+            and momento.hour in GARBI["horas"] and velocidad is not None and not pd.isna(velocidad)
+            and velocidad < GARBI["max_kmh"]):
+        return {"nombre": "Garbí", "castellano": "brisa marina",
+                "descripcion": "brisa del mar, flojita, de las tardes de primavera y verano", "nota": "brisa marina"}
+    nombre, castellano, descripcion = VIENTOS_VALENCIA[sector]
+    nota = ""
+    if (sector == "O" and momento is not None and momento.month in PONENT_CALIDO["meses"]
+            and temperatura is not None and not pd.isna(temperatura) and temperatura >= PONENT_CALIDO["min_temp"]):
+        nota = "calor seco de tierra"
+    return {"nombre": nombre, "castellano": castellano, "descripcion": descripcion, "nota": nota}
+
+
+def html_nombre_viento(sector, velocidad=None, momento=None, temperatura=None, con_nota=True):
+    """El nombre en valenciano, con el castellano y la descripción al pasar el ratón."""
+    viento = nombre_viento(sector, velocidad, momento, temperatura)
+    if not viento:
+        return ""
+    titulo = f"{viento['castellano'].capitalize()}: {viento['descripcion']}"
+    nota = f" ({viento['nota']})" if con_nota and viento["nota"] else ""
+    return f'<span class="nombre-viento" title="{html.escape(titulo)}">{viento["nombre"]}</span>{html.escape(nota)}'
+
+
+def texto_nombre_viento(sector, velocidad=None, momento=None, temperatura=None):
+    """«Llevant (levante)», para textos sin HTML (gráficos, correo)."""
+    viento = nombre_viento(sector, velocidad, momento, temperatura)
+    if not viento:
+        return ""
+    return viento["nombre"] if viento["nombre"] == "Calma" else f"{viento['nombre']} ({viento['castellano']})"
+
+
 def _sector_viento(grados):
     """Sector de 8 rumbos (N, NE, E...) para una dirección en grados, o None."""
     try:
@@ -2606,8 +2680,13 @@ def construir_tarjetas_kpi(lectura, mar=None, observaciones=None, boya=None, nom
     # Dirección (de dónde sopla) y racha máxima de la última hora.
     detalles_viento = []
     sector = _sector_viento(lectura.get("dv"))
-    if sector and viento_kmh:
-        detalles_viento.append(f"del {sector}")
+    momento_lectura = None
+    if _fint_utc(lectura.get("fint")) is not None:
+        momento_lectura = _fint_utc(lectura.get("fint")).tz_localize("UTC").tz_convert(ZONA_HORARIA)
+    if viento_kmh is not None and viento_kmh < CALMA_KMH:
+        detalles_viento.append(html_nombre_viento("C"))
+    elif sector and viento_kmh:
+        detalles_viento.append(f"del {sector} · {html_nombre_viento(sector, viento_kmh, momento_lectura, lectura.get('ta'))}")
     vmax = lectura.get("vmax")
     if vmax is not None:
         detalles_viento.append(f"racha {vmax * 3.6:.0f} km/h")

@@ -110,7 +110,7 @@ def test_tabla_de_los_ultimos_7_dias():
     html = f.construir_tabla_ultimos_dias(obs, clima, ahora=ahora)
     assert "Hoy <small>hasta 12 h</small>" in html and html.count("hasta ahora") == 2
     assert '<span class="chip q3">12,0</span>' in html  # 12 mm: clase 5-15 mm
-    assert "<td>72<small>E</small></td>" in html  # racha máxima de los 7 días, con su dirección
+    assert "<td>72<small>E <span class=\"nombre-viento\"" in html and ">Llevant</span></small></td>" in html  # racha máxima, con su dirección y nombre
     assert "<th>7 días</th>" in html and "Últimos 7 días: <strong>12,0 mm</strong>" in html
     assert 'class="chip t' in html and "vs normal" in html
     assert f.construir_tabla_ultimos_dias([], clima) == ""
