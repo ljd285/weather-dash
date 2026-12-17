@@ -34,6 +34,7 @@ import requests
 from plotly.offline import get_plotlyjs_version
 
 import climatologia
+import modelo_propio
 from config import DIAS_HISTORICO, STATIONS
 
 BASE_URL = "https://opendata.aemet.es/opendata/api"
@@ -2056,7 +2057,8 @@ def construir_tarjetas_pronostico(df, extremos=None):
 
 ETIQUETAS_ACUERDO = {"si": "Coinciden", "algo": "Alguna duda", "dudas": "Hay dudas"}
 #: Color de cada fuente en «Comparar modelos» y «¿Cuánto aciertan?».
-COLORES_MODELOS = {"AEMET": "#F57C00", "ECMWF": "#1E63C4", "ICON": "#E8B500", "Météo-France": "#D32F2F", "GFS": "#2E9E44"}
+COLORES_MODELOS = {"AEMET": "#F57C00", "ECMWF": "#1E63C4", "ICON": "#E8B500", "Météo-France": "#D32F2F", "GFS": "#2E9E44",
+                   modelo_propio.NOMBRE: "#7B3FA0"}
 
 
 def _nombre_dia_corto(fecha, hoy):
@@ -2283,7 +2285,7 @@ def construir_graficos_modelos(df_pred, df_modelos):
 # próximos días, en data/previsiones_<idema>.csv (se sube al repositorio con
 # la caché del histórico), y se compara con lo que midió la estación.
 
-FUENTES_PREVISION = ["AEMET", *(nombre for _, nombre, _ in MODELOS)]
+FUENTES_PREVISION = ["AEMET", *(nombre for _, nombre, _ in MODELOS), modelo_propio.NOMBRE]
 ANTELACIONES = range(1, 7)  # días entre la previsión y el día previsto
 PLAZOS_ACIERTO = (1, 3, 5)  # los que se pueden elegir en el resumen
 DIAS_ACIERTO = 30  # días que entran en el resumen
@@ -2498,7 +2500,8 @@ def construir_bloque_acierto(verif, reales, hoy, desde=None):
         f'Lluvia: AEMET «dice sí» con ≥ {PROB_LLUVIA_SI} % y los modelos con ≥ {LLUVIA_MODELO} mm; llovió = ≥ {LLUVIA_MODELO} mm.</p>'
     )
     return (
-        '<div class="bloque-acierto"><p class="intro-acierto">Lo previsto por cada fuente frente a lo que midió la estación.</p>'
+        '<div class="bloque-acierto"><p class="intro-acierto">Lo previsto por cada fuente frente a lo que midió la estación. '
+        'El «Modelo propio» combina los cuatro modelos aprendiendo de sus errores pasados en esta estación; solo da temperaturas.</p>'
         f'<div class="botones-plazo">Previsión hecha {"".join(botones)}</div>{"".join(tablas)}'
         f'<p class="subtitulo-acierto">Última semana, día a día</p>{tabla_semana}</div>'
     )
@@ -3767,6 +3770,17 @@ def main():
             hoy_local = pd.Timestamp(datetime.now(ZONA_HORARIA).date())
             nuevas = previsiones_del_dia(df_pred if prediccion_fresca else pd.DataFrame(),
                                          df_modelos if modelos_frescos else pd.DataFrame(), hoy_local)
+            # Modelo propio: consenso de los modelos aprendido de sus errores
+            # pasados en la estación. Si falla, el resto del dashboard sigue.
+            try:
+                if not nuevas.empty:
+                    provisional = dias_provisionales(observaciones, df_hist_completo["fecha"].max()) if not df_hist_completo.empty else None
+                    propias = modelo_propio.previsiones_modelo_propio(
+                        idema, nuevas, dias_reales(df_hist_completo, provisional), hoy_local, CACHE_DIR)
+                    if not propias.empty:
+                        nuevas = pd.concat([nuevas, propias], ignore_index=True)
+            except Exception as exc:
+                print(f"Aviso: no se pudo calcular el modelo propio de {nombre}: {exc}")
             archivo_previsiones = archivar_previsiones(idema, nuevas, hoy_local)
 
         # Récords de la estación (caché mensual).
