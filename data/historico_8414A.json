@@ -12886,5 +12886,29 @@
 "hrMin": "41",
 "horaHrMin": "12:12",
 "pintMax": "0,0"
+},
+{
+"fecha": "2026-12-16",
+"indicativo": "8414A",
+"nombre": "VALENCIA AEROPUERTO",
+"provincia": "VALENCIA",
+"altitud": "56",
+"tmed": "9,8",
+"prec": "0,3",
+"tmin": "3,4",
+"horatmin": "07:00",
+"tmax": "16,3",
+"horatmax": "13:36",
+"dir": "36",
+"velmedia": "1,9",
+"racha": "5,6",
+"horaracha": "21:20",
+"sol": "7,1",
+"presMax": "1022,7",
+"horaPresMax": "00",
+"presMin": "1014,4",
+"horaPresMin": "24",
+"hrMedia": "73",
+"pintMax": "0,0"
 }
 ]
