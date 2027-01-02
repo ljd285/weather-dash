@@ -573,7 +573,9 @@ def main():
     for area, zona in zonas:
         try:
             if area not in por_area:
-                por_area[area] = f.obtener_avisos(area)
+                por_area[area], fuente = f.obtener_avisos_con_reserva(area)
+                if fuente != "AEMET":
+                    print(f"Avisos del área {area} tomados de {fuente}, porque AEMET OpenData no respondió.")
             actuales.extend(episodios(f.avisos_para_zona(por_area[area], zona, ahora), zona))
         except Exception as exc:
             consulta_ok = False

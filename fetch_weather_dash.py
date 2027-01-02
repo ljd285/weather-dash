@@ -1078,6 +1078,90 @@ def obtener_avisos(area):
     return avisos
 
 
+URL_METEOALARM = "https://feeds.meteoalarm.org/api/v1/warnings/feeds-spain"
+#: Nivel de MeteoAlarm (segundo campo de «awareness_level», p. ej. "2; yellow; Moderate").
+NIVEL_METEOALARM = {"yellow": "amarillo", "orange": "naranja", "red": "rojo"}
+
+
+def avisos_de_meteoalarm(datos):
+    """Los avisos de AEMET tal como los publica MeteoAlarm (la red europea de
+    avisos) -> los mismos dicts que _avisos_de_cap. MeteoAlarm solo guarda
+    los vigentes (los sustituidos por una actualización ya no están). Sus
+    zonas costeras se llaman «Costa - Litoral norte de Valencia»: se añade
+    también el nombre sin el prefijo, que es el de AEMET."""
+    avisos = []
+    for entrada in (datos or {}).get("warnings", []):
+        alerta = entrada.get("alert", {})
+        if (alerta.get("msgType") or "").lower() == "cancel":
+            continue
+        for info in alerta.get("info", []):
+            if not (info.get("language") or "").lower().startswith("es"):
+                continue
+            nivel, con_nivel = None, False
+            for param in info.get("parameter", []):
+                if param.get("valueName") == "awareness_level":
+                    con_nivel = True  # si lo trae, manda (verde = sin aviso, aunque la gravedad diga otra cosa)
+                    partes = [t.strip().lower() for t in (param.get("value") or "").split(";")]
+                    nivel = NIVEL_METEOALARM.get(partes[1]) if len(partes) > 1 else None
+            if not con_nivel:
+                nivel = NIVEL_POR_SEVERIDAD.get((info.get("severity") or "").lower())
+            if nivel not in NIVELES_AVISO:
+                continue  # verde = sin aviso
+
+            def fecha(clave, info=info):
+                try:
+                    return datetime.fromisoformat(info[clave]) if info.get(clave) else None
+                except ValueError:
+                    return None
+
+            zonas = []
+            for area in info.get("area", []):
+                nombre = area.get("areaDesc") or ""
+                codigos = [g.get("value", "") for g in area.get("geocode", [])]
+                zonas.append((nombre, codigos))
+                if nombre.startswith("Costa - "):
+                    zonas.append((nombre[len("Costa - "):], codigos))
+            evento = info.get("event") or ""
+            avisos.append({
+                "nivel": nivel, "evento": evento, "fenomeno": fenomeno_de_evento(evento),
+                "titular": info.get("headline") or "", "descripcion": info.get("description") or "",
+                "probabilidad": "", "inicio": fecha("onset") or fecha("effective"), "fin": fecha("expires"),
+                "zonas": zonas,
+            })
+    return avisos
+
+
+def obtener_avisos_meteoalarm():
+    """Avisos de AEMET a través de MeteoAlarm (de toda España; la zona se
+    filtra después con avisos_para_zona). Reintenta una vez."""
+    for intento in range(2):
+        try:
+            resp = requests.get(URL_METEOALARM, timeout=60, headers={"User-Agent": "weather-dash (github.com/ljd285/weather-dash)"})
+            resp.raise_for_status()
+            avisos = avisos_de_meteoalarm(resp.json())
+            print(f"Avisos descargados de MeteoAlarm: {len(avisos)} aviso(s) de nivel amarillo o superior en España.")
+            return avisos
+        except (requests.RequestException, ValueError):
+            if intento == 1:
+                raise
+            time.sleep(5)
+
+
+def obtener_avisos_con_reserva(area):
+    """Avisos de AEMET OpenData y, si no responde, los mismos avisos a través
+    de MeteoAlarm. Devuelve (avisos, fuente), con fuente "AEMET" o
+    "MeteoAlarm". Si fallan los dos, lanza la excepción de AEMET."""
+    try:
+        return obtener_avisos(area), "AEMET"
+    except Exception as exc_aemet:
+        print(f"Aviso: AEMET no dio los avisos del área {area} ({exc_aemet}); se prueba MeteoAlarm.")
+        try:
+            return obtener_avisos_meteoalarm(), "MeteoAlarm"
+        except Exception as exc_meteoalarm:
+            print(f"Aviso: MeteoAlarm tampoco respondió: {exc_meteoalarm}")
+            raise exc_aemet from exc_meteoalarm
+
+
 def avisos_para_zona(avisos, zona, ahora=None):
     """Filtra los avisos que afectan a `zona` (nombre de la zona de aviso,
     p. ej. "Litoral norte de Valencia", o su código numérico) y que aún no
@@ -1183,7 +1267,7 @@ def construir_linea_avisos(avisos, ahora):
     )
 
 
-def construir_banner_avisos(avisos, zona, error=False, ahora=None):
+def construir_banner_avisos(avisos, zona, error=False, ahora=None, fuente="AEMET"):
     """Recuadro de avisos de la zona de la estación, siempre bien visible
     arriba: en verde si no hay ninguno y, si los hay, agrupados por día (un
     aviso que abarca varios días sale en cada uno, con las horas de ese día)
@@ -1191,6 +1275,8 @@ def construir_banner_avisos(avisos, zona, error=False, ahora=None):
     por aviso del color de su nivel."""
     enlace = '<a href="https://www.aemet.es/es/eltiempo/prediccion/avisos" target="_blank" rel="noopener">Ver en aemet.es</a>'
     zona_html = html.escape(zona)
+    # Si AEMET OpenData no respondió, los avisos (los mismos de AEMET) llegan por MeteoAlarm: se dice.
+    origen = "AEMET Meteoalerta" + (" · vía MeteoAlarm (AEMET OpenData no responde)" if fuente == "MeteoAlarm" else "")
 
     def recuadro(clase, icono, titulo, detalle, contenido=""):
         return (
@@ -1205,7 +1291,7 @@ def construir_banner_avisos(avisos, zona, error=False, ahora=None):
                         f"en esta actualización · {enlace}")
     if not avisos:
         return recuadro("avisos-ninguno", "✓", "Sin avisos meteorológicos",
-                        f"{zona_html} · AEMET Meteoalerta · {enlace}")
+                        f"{zona_html} · {origen} · {enlace}")
 
     ahora = ahora or datetime.now(timezone.utc)
     hoy = ahora.astimezone(ZONA_HORARIA).date()
@@ -1290,7 +1376,7 @@ def construir_banner_avisos(avisos, zona, error=False, ahora=None):
     peor = max((a["nivel"] for a in avisos), key=NIVELES_AVISO.get)
     numero = f"{len(avisos)} aviso{'s' if len(avisos) > 1 else ''} meteorológico{'s' if len(avisos) > 1 else ''}"
     return recuadro(f"avisos-activos avisos-{peor}", "⚠", numero,
-                    f"{zona_html} · AEMET Meteoalerta · {enlace}", construir_linea_avisos(avisos, ahora) + "".join(items))
+                    f"{zona_html} · {origen} · {enlace}", construir_linea_avisos(avisos, ahora) + "".join(items))
 
 
 def normales_por_mes(registros):
@@ -3708,15 +3794,16 @@ def main():
             if area_avisos not in avisos_por_area:
                 try:
                     print(f"Procesando avisos del área {area_avisos}...")
-                    avisos_por_area[area_avisos] = obtener_avisos(area_avisos)
+                    avisos_por_area[area_avisos] = obtener_avisos_con_reserva(area_avisos)
                 except Exception as exc:
                     print(f"Aviso: no se pudieron obtener los avisos del área {area_avisos}: {exc}")
-                    avisos_por_area[area_avisos] = None
-            avisos_area = avisos_por_area[area_avisos]
+                    avisos_por_area[area_avisos] = (None, None)
+            avisos_area, fuente_avisos = avisos_por_area[area_avisos]
             if avisos_area is None:
                 banner_avisos = construir_banner_avisos([], zona_avisos, error=True)
             else:
-                banner_avisos = construir_banner_avisos(avisos_para_zona(avisos_area, zona_avisos), zona_avisos)
+                banner_avisos = construir_banner_avisos(avisos_para_zona(avisos_area, zona_avisos), zona_avisos,
+                                                        fuente=fuente_avisos)
 
         # La observación actual, el histórico y la predicción se piden por
         # separado: si una de las tres falla (p. ej. por el límite de
